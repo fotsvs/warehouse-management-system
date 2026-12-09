@@ -381,7 +381,6 @@ function notifyAll() {
     listeners.forEach(l => {
         if (!l.active) return;
         const snap = buildSnapshot(l.colName, l.constraints);
-        // Report only genuine newly added doc ids since last snapshot
         const prevIds = l.prevIds;
         const nextIds = new Set(snap.docs.map(d => d.id));
         const changes = [];
@@ -394,7 +393,6 @@ function notifyAll() {
     });
 }
 
-// --- Firestore-compatible exports ---
 export function initializeApp(cfg) { return { name: '[DEFAULT]', options: cfg }; }
 export function getFirestore() { return { _mock: true }; }
 export function enableIndexedDbPersistence() { return Promise.resolve(); }
@@ -407,7 +405,6 @@ export function doc(parent, id) {
     if (parent && parent._kind === 'collection') {
         return { _kind: 'doc', colName: parent.name, id: id || genId('doc') };
     }
-    // doc(db, colName, id)
     const colName = arguments[1];
     const docId = arguments[2] || genId('doc');
     return { _kind: 'doc', colName, id: docId };
@@ -531,11 +528,8 @@ export async function runTransaction(_db, updateFn) {
     saveState(state);
 }
 
-// --- Auth-compatible exports ---
 const authListeners = [];
 function isLoggedIn() {
-    // Προεπιλογή: συνδεδεμένος στο demo ώστε να ανοίγει κατευθείαν το preview,
-    // ενώ αν πατήσει Αποσύνδεση δείχνει την οθόνη login (δέχεται οποιοδήποτε email/κωδικό).
     return sessionStorage.getItem(AUTH_KEY) !== 'logged_out';
 }
 
@@ -565,7 +559,6 @@ export async function signOut() {
     authListeners.forEach(cb => cb(null));
 }
 
-// Helper reset function exposed globally if user wants to reset demo data
 window.resetPortfolioDemo = function() {
     state = defaultSeed();
     saveState(state);
