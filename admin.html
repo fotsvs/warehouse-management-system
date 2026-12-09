@@ -9,16 +9,7 @@
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
     <style>
         body { font-family: 'Inter', sans-serif; background-color: #0f172a; color: #f8fafc; margin: 0; padding: 20px; text-align: center; min-height: 100vh; display: flex; flex-direction: column; }
-        #login-screen { display: flex; flex-direction: column; align-items: center; justify-content: center; flex-grow: 1; }
-        .login-box { background: #1e293b; padding: 40px; border-radius: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); border: 1px solid #334155; width: 100%; max-width: 350px; display: flex; flex-direction: column; gap: 15px; }
-        .login-box h2 { margin: 0 0 10px 0; color: #38bdf8; }
-        .login-input { padding: 12px; border-radius: 8px; border: 1px solid #334155; font-size: 16px; text-align: left; background: #0f172a; color: white; outline: none; }
-        .login-input:focus { border-color: #38bdf8; }
-        .login-btn { background: #38bdf8; color: #0f172a; border: none; padding: 12px; font-size: 16px; font-weight: 700; border-radius: 8px; cursor: pointer; margin-top: 10px; }
-        .login-btn:active { background: #0ea5e9; }
-        .error-msg { color: #ef4444; font-size: 14px; display: none; font-weight: 600; }
-
-        #main-app { display: none; flex-grow: 1; width: 100%; }
+        #main-app { display: block; flex-grow: 1; width: 100%; }
         .header-container { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; max-width: 1400px; margin: 0 auto 20px auto; gap: 15px;}
         h1 { color: #38bdf8; font-size: 34px; margin: 0; font-weight: 700; letter-spacing: -0.5px; }
         .logout-btn { background: transparent; border: 2px solid #ef4444; color: #ef4444; padding: 8px 15px; border-radius: 8px; font-weight: 700; cursor: pointer; }
@@ -247,17 +238,6 @@
 </head>
 <body>
 
-    <div id="login-screen">
-        <div class="login-box">
-            <h2>Είσοδος Διαχειριστή</h2>
-            <div id="login-error" class="error-msg">Λάθος Email ή Κωδικός</div>
-            <input type="email" id="login-email" class="login-input" placeholder="Email (πχ. admin@...)" value="admin@demo.local">
-            <input type="password" id="login-password" class="login-input" placeholder="Κωδικός" value="demo1234">
-            <button id="login-btn" class="login-btn">Σύνδεση</button>
-        </div>
-        <div class="creator-credit">👨‍💻 Made by Fotis Vasilopoulos</div>
-    </div>
-
     <div id="main-app">
         <div class="header-container">
             <div style="display: flex; gap: 10px; flex-wrap: wrap;">
@@ -269,7 +249,7 @@
             <h1 id="dashboard-title" style="cursor: pointer;" title="Επιστροφή στην αρχική κατάσταση">Πίνακας Ελέγχου</h1>
             <div style="display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap;">
                 <button id="backup-banner" title="Backup">💾 Backup</button>
-                <button id="logout-btn" class="logout-btn">Αποσύνδεση</button>
+                <button id="logout-btn" class="logout-btn">Reset Demo</button>
             </div>
         </div>
 
@@ -467,19 +447,14 @@
     </div>
 
     <script type="module">
-        import { initializeApp, getFirestore, collection, onSnapshot, doc, updateDoc, increment, addDoc, deleteDoc, setDoc, getDocs, query, orderBy, limit, where, writeBatch, enableIndexedDbPersistence, getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "./mock-firebase.js";
+        import { initializeApp, getFirestore, collection, onSnapshot, doc, updateDoc, increment, addDoc, deleteDoc, setDoc, getDocs, query, orderBy, limit, where, writeBatch, enableIndexedDbPersistence } from "./mock-firebase_3.js";
 
         const app = initializeApp({});
         const db = getFirestore(app);
-        const auth = getAuth(app);
         
         enableIndexedDbPersistence(db).catch((err) => { console.warn("Offline persistence issue:", err); });
 
-        const loginScreen = document.getElementById('login-screen');
-        const mainApp = document.getElementById('main-app');
-        const loginBtn = document.getElementById('login-btn');
         const logoutBtn = document.getElementById('logout-btn');
-        const errorMsg = document.getElementById('login-error');
 
         const cleaningContainer = document.getElementById('cleaning-container');
         const electricalContainer = document.getElementById('electrical-container');
@@ -496,7 +471,7 @@
         const workerInputName = document.getElementById('worker-input-name');
         const addWorkerBtn = document.getElementById('add-worker-btn');
         
-        let unsubscribeWorkers, unsubscribeItems, unsubscribeHistory, unsubscribeConsumption, unsubscribeReceipts, unsubscribeUndos, unsubscribeBackup, backupTimer;
+        let unsubscribeWorkers, unsubscribeItems, unsubscribeHistory, unsubscribeConsumption, unsubscribeReceipts, unsubscribeUndos, backupTimer;
         let consumptionChartInstance = null;
         let globalHistoryLogs = [];
         let currentDestFilter = 'all';
@@ -532,10 +507,6 @@
             }
         });
 
-        const handleLoginEnter = (e) => { if (e.key === 'Enter') { e.preventDefault(); loginBtn.click(); } };
-        document.getElementById('login-email').addEventListener('keypress', handleLoginEnter);
-        document.getElementById('login-password').addEventListener('keypress', handleLoginEnter);
-
         function requestNotificationPermission() {
             if ('Notification' in window && Notification.permission === 'default') {
                 Notification.requestPermission();
@@ -566,8 +537,7 @@
             playNotificationSound();
             if ('Notification' in window && Notification.permission === 'granted') {
                 const notif = new Notification('↩️ Αναίρεση από Tablet', {
-                    body: `${u.undoneBy} αναίρεσε: ${u.originalWorker} ${undoVerbs[u.kind] || ''} ${u.quantityText}
-${u.item}`,
+                    body: `${u.undoneBy} αναίρεσε: ${u.originalWorker} ${undoVerbs[u.kind] || ''} ${u.quantityText}\n${u.item}`,
                     tag: 'stock-undo-' + Date.now()
                 });
                 setTimeout(() => notif.close(), 8000);
@@ -661,9 +631,7 @@ ${u.item}`,
             const names = Object.keys(data).filter(n => BACKUP_COLLECTIONS.includes(n));
             const total = names.reduce((a, n) => a + Object.keys(data[n] || {}).length, 0);
             if (!total) { alert('⚠️ Το αρχείο δεν περιέχει δεδομένα.'); return; }
-            if (!confirm(`Επαναφορά ${total} εγγράφων από το αρχείο "${f.name}";
-
-Τα έγγραφα του αρχείου θα ΑΝΤΙΚΑΤΑΣΤΗΣΟΥΝ τα τρέχοντα με το ίδιο id (το απόθεμα θα γυρίσει στις τιμές του backup). Έγγραφα που προστέθηκαν μετά το backup δεν διαγράφονται.`)) return;
+            if (!confirm(`Επαναφορά ${total} εγγράφων από το αρχείο "${f.name}";\n\nΤα έγγραφα του αρχείου θα ΑΝΤΙΚΑΤΑΣΤΗΣΟΥΝ τα τρέχοντα με το ίδιο id (το απόθεμα θα γυρίσει στις τιμές του backup). Έγγραφα που προστέθηκαν μετά το backup δεν διαγράφονται.`)) return;
             if (!confirm('ΤΕΛΕΥΤΑΙΑ ΕΠΙΒΕΒΑΙΩΣΗ: Να γίνει η επαναφορά τώρα;')) return;
             try {
                 let batch = writeBatch(db); let count = 0;
@@ -720,8 +688,7 @@ ${u.item}`,
             playNotificationSound();
             if ('Notification' in window && Notification.permission === 'granted') {
                 const notif = new Notification('📥 Νέα Παραλαβή', {
-                    body: `${r.receivedBy} παρέλαβε: +${r.quantity} ${r.unit || ''}
-${r.item}`,
+                    body: `${r.receivedBy} παρέλαβε: +${r.quantity} ${r.unit || ''}\n${r.item}`,
                     tag: 'stock-receipt-' + Date.now()
                 });
                 setTimeout(() => notif.close(), 8000);
@@ -734,33 +701,22 @@ ${r.item}`,
                 const qty = log.quantityText || log.quantity;
                 const isAdd = log.type === 'add';
                 const notif = new Notification(isAdd ? '➕ Προσθήκη / Επιστροφή Υλικού' : '📦 Αφαίρεση Υλικού', {
-                    body: isAdd ? `${log.worker} πρόσθεσε: ${qty}
-${log.item}${log.reason ? '
-📝 ' + log.reason : ''}` : `${log.worker} πήρε: ${qty}
-${log.item}`,
+                    body: isAdd ? `${log.worker} πρόσθεσε: ${qty}\n${log.item}${log.reason ? '\n📝 ' + log.reason : ''}` : `${log.worker} πήρε: ${qty}\n${log.item}`,
                     tag: 'stock-take-' + Date.now()
                 });
                 setTimeout(() => notif.close(), 8000);
             }
         }
 
-        loginBtn.addEventListener('click', () => {
-            requestNotificationPermission();
-            signInWithEmailAndPassword(auth, document.getElementById('login-email').value, document.getElementById('login-password').value).catch(() => {
-                errorMsg.style.display = 'block';
-            });
-        });
-        logoutBtn.addEventListener('click', () => { signOut(auth); });
-
-        onAuthStateChanged(auth, (user) => {
-            if (user) {
-                loginScreen.style.display = 'none'; mainApp.style.display = 'block'; loadData();
-            } else {
-                loginScreen.style.display = 'flex'; mainApp.style.display = 'none';
-                document.getElementById('login-password').value = ''; errorMsg.style.display = 'none';
-                if(unsubscribeWorkers) unsubscribeWorkers(); if(unsubscribeItems) unsubscribeItems(); if(unsubscribeHistory) unsubscribeHistory(); if(unsubscribeConsumption) unsubscribeConsumption(); if(unsubscribeReceipts) unsubscribeReceipts(); if(unsubscribeUndos) unsubscribeUndos(); if(unsubscribeBackup) unsubscribeBackup(); if(backupTimer) clearInterval(backupTimer);
+        logoutBtn.addEventListener('click', () => {
+            if (confirm('Επαναφορά αρχικών δεδομένων demo;')) {
+                if (typeof window.resetPortfolioDemo === 'function') window.resetPortfolioDemo();
+                location.reload();
             }
         });
+
+        requestNotificationPermission();
+        loadData();
 
         document.getElementById('toggle-add-panel-btn').addEventListener('click', () => {
             const panel = document.getElementById('admin-panel');
@@ -843,7 +799,7 @@ ${log.item}`,
         const totMonthLabel = (k) => { const d = new Date(Math.floor(k / 12), k % 12, 1); const t = d.toLocaleDateString('el-GR', { month: 'long', year: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1); };
         const totFmt = (t) => t ? new Date(t).toLocaleDateString('el-GR') : '—';
         const totFmtDT = (r) => r.ts ? new Date(r.ts).toLocaleString('el-GR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : (r.tsText || '—');
-        const totNorm = (v) => String(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ς/g, 'σ');
+        const totNorm = (v) => String(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ς/g, 'σ');
         const totDay = (str, end) => { const [y, m, d] = str.split('-').map(Number); return new Date(y, m - 1, d).getTime() + (end ? 86400000 - 1 : 0); };
         const monthStart = (k) => new Date(Math.floor(k / 12), k % 12, 1).getTime();
         const monthEnd = (k) => new Date(Math.floor(k / 12), k % 12 + 1, 1).getTime() - 1;
@@ -1000,18 +956,13 @@ ${log.item}`,
         el('totals-csv-btn').addEventListener('click', () => {
             if (!totLog.length) return;
             const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
-            let csv = `﻿Περίοδος:,${q(totLabel)}
-`;
+            let csv = `\uFEFFΠερίοδος:,${q(totLabel)}\n`;
             if (totView === 'prod') {
-                csv += 'Προϊόν,Κατηγορία,Σύνολο,Μονάδα,Αριθμός Παραλαβών,Πρώτη Παραλαβή,Τελευταία Παραλαβή
-';
-                totRows.forEach(r => { csv += `${q(r.name)},${q(r.cat)},${r.total},${q(r.unit)},${r.count},${q(r.first ? totFmt(r.first) : '')},${q(r.last ? totFmt(r.last) : '')}
-`; });
+                csv += 'Προϊόν,Κατηγορία,Σύνολο,Μονάδα,Αριθμός Παραλαβών,Πρώτη Παραλαβή,Τελευταία Παραλαβή\n';
+                totRows.forEach(r => { csv += `${q(r.name)},${q(r.cat)},${r.total},${q(r.unit)},${r.count},${q(r.first ? totFmt(r.first) : '')},${q(r.last ? totFmt(r.last) : '')}\n`; });
             } else {
-                csv += 'Ημερομηνία,Προϊόν,Κατηγορία,Ποσότητα,Μονάδα,Παραλήπτης,Πηγή
-';
-                totLog.forEach(r => { csv += `${q(totFmtDT(r))},${q(r.name)},${q(r.cat)},${r.qty},${q(r.unit)},${q(r.by)},${q(r.src === 'tablet' ? 'Tablet' : 'Admin')}
-`; });
+                csv += 'Ημερομηνία,Προϊόν,Κατηγορία,Ποσότητα,Μονάδα,Παραλήπτης,Πηγή\n';
+                totLog.forEach(r => { csv += `${q(totFmtDT(r))},${q(r.name)},${q(r.cat)},${r.qty},${q(r.unit)},${q(r.by)},${q(r.src === 'tablet' ? 'Tablet' : 'Admin')}\n`; });
             }
             const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
             const url = URL.createObjectURL(blob);
@@ -1134,8 +1085,7 @@ ${log.item}`,
                 const querySnapshot = await getDocs(collection(db, "history"));
                 if (querySnapshot.empty) { alert('Δεν υπάρχουν δεδομένα.'); return; }
                 
-                let csv = "Ημερομηνία,Εργαζόμενος,Προϊόν,Ποσότητα,Προορισμός,Αιτιολογία,Τύπος
-";
+                let csv = "Ημερομηνία,Εργαζόμενος,Προϊόν,Ποσότητα,Προορισμός,Αιτιολογία,Τύπος\n";
                 let allLogs = [];
                 querySnapshot.forEach(doc => allLogs.push(doc.data()));
 
@@ -1151,10 +1101,9 @@ ${log.item}`,
                     let qText = l.quantityText ? l.quantityText : `${l.quantity}`;
                     let dest = l.destination || "";
                     let typeLabel = l.type === 'add' ? 'Προσθήκη/Επιστροφή' : (l.type === 'adjust' ? 'Διόρθωση' : 'Αφαίρεση');
-                    csv += `"${l.timestamp}","${l.worker}","${l.item}","${qText}","${dest}","${r}","${typeLabel}"
-`; 
+                    csv += `"${l.timestamp}","${l.worker}","${l.item}","${qText}","${dest}","${r}","${typeLabel}"\n`; 
                 });
-                const blob = new Blob(["﻿" + csv], { type: 'text/csv;charset=utf-8;' }); 
+                const blob = new Blob(["\uFEFF" + csv], { type: 'text/csv;charset=utf-8;' }); 
                 const url = URL.createObjectURL(blob);
                 const filenameSuffix = currentDestFilter === 'all' ? 'ola' : (currentDestFilter === 'Έδρα' ? 'edra' : 'mesologgi');
                 const a = document.createElement('a'); a.href = url; a.download = `istoriko_apothikis_${filenameSuffix}.csv`; document.body.appendChild(a); a.click(); document.body.removeChild(a);
@@ -1286,8 +1235,7 @@ ${log.item}`,
                             });
                             document.getElementById(`sub-${item.id}`).addEventListener('click', () => { let val = parseInt(document.getElementById(`input-${item.id}`).value); if (isNaN(val) || val <= 0) val = 1; if (val > item.stock) { alert('Δεν υπάρχει τόσο απόθεμα!'); return; } updateDoc(doc(db, "items", item.id), { stock: increment(-val) }).catch(()=>{}); document.getElementById(`input-${item.id}`).value = ''; });
                             document.getElementById(`adj-${item.id}`).addEventListener('click', () => {
-                                const raw = prompt(`Σωστό απόθεμα για "${item.name}" μετά την καταμέτρηση
-(τώρα: ${item.stock} ${unit}):`, item.stock);
+                                const raw = prompt(`Σωστό απόθεμα για "${item.name}" μετά την καταμέτρηση\n(τώρα: ${item.stock} ${unit}):`, item.stock);
                                 if (raw === null) return;
                                 const newStock = parseInt(raw);
                                 if (isNaN(newStock) || newStock < 0) { alert('⚠️ Γράψτε έναν έγκυρο αριθμό (0 ή μεγαλύτερο).'); return; }
@@ -1448,6 +1396,14 @@ ${log.item}`,
         });
 
         function loadData() {
+            if (unsubscribeWorkers) unsubscribeWorkers();
+            if (unsubscribeItems) unsubscribeItems();
+            if (unsubscribeHistory) unsubscribeHistory();
+            if (unsubscribeConsumption) unsubscribeConsumption();
+            if (unsubscribeReceipts) unsubscribeReceipts();
+            if (unsubscribeUndos) unsubscribeUndos();
+            if (backupTimer) clearInterval(backupTimer);
+
             unsubscribeWorkers = onSnapshot(collection(db, "workers"), (snapshot) => {
                 workersListContainer.innerHTML = ''; const workers = [];
                 snapshot.forEach(docSnap => { workers.push({ id: docSnap.id, name: docSnap.data().name }); });
