@@ -12,21 +12,11 @@
             margin: 0; padding: 20px; text-align: center; min-height: 100vh;
             user-select: none; -webkit-user-select: none; display: flex; flex-direction: column; 
         }
-        
-        #login-screen { display: flex; flex-direction: column; align-items: center; justify-content: center; flex-grow: 1; }
-        .login-box { background: white; padding: 40px; border-radius: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); width: 100%; max-width: 350px; display: flex; flex-direction: column; gap: 15px; }
-        .login-box h2 { margin: 0 0 10px 0; color: #1a202c; }
-        .login-input { padding: 12px; border-radius: 8px; border: 2px solid #e2e8f0; font-size: 16px; font-family: 'Inter', sans-serif; outline: none; }
-        .login-input:focus { border-color: #3182ce; }
-        .login-btn { background: #3182ce; color: white; border: none; padding: 12px; font-size: 16px; font-weight: 700; border-radius: 8px; cursor: pointer; margin-top: 10px; }
-        .login-btn:active { background: #2b6cb0; }
-        .error-msg { color: #e53e3e; font-size: 14px; display: none; font-weight: 600; }
 
-        #main-app { display: none; flex-grow: 1; width: 100%; }
+        #main-app { display: block; flex-grow: 1; width: 100%; }
         
         .header-container { display: flex; justify-content: space-between; align-items: center; max-width: 1400px; margin: 0 auto 10px auto; }
         h1 { color: #1a202c; font-size: 32px; margin: 0; font-weight: 700; letter-spacing: -0.5px; }
-        .logout-btn { background: transparent; border: 2px solid #e53e3e; color: #e53e3e; padding: 8px 15px; border-radius: 8px; font-weight: 700; cursor: pointer; }
         
         .top-actions { display: flex; justify-content: center; align-items: stretch; gap: 15px; max-width: 700px; margin: 0 auto 20px auto; }
         .worker-bar { background: white; padding: 15px 25px; border-radius: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); display: flex; flex-direction: column; align-items: center; gap: 10px; border: 2px solid #e2e8f0; flex: 1; }
@@ -169,16 +159,6 @@
 </head>
 <body>
 
-    <div id="login-screen">
-        <div class="login-box">
-            <h2>Είσοδος στο Tablet</h2>
-            <div id="login-error" class="error-msg">Λάθος Email ή Κωδικός</div>
-            <input type="email" id="login-email" class="login-input" placeholder="Email (πχ. tablet@...)" value="tablet@demo.local">
-            <input type="password" id="login-password" class="login-input" placeholder="Κωδικός" value="demo1234">
-            <button id="login-btn" class="login-btn">Σύνδεση</button>
-        </div>
-    </div>
-
     <div id="main-app">
         <div class="header-container">
             <div></div>
@@ -263,18 +243,13 @@
     <div class="creator-credit">👨‍💻 Made by Fotis Vasilopoulos</div>
 
     <script type="module">
-        import { initializeApp, getFirestore, collection, onSnapshot, doc, updateDoc, increment, addDoc, setDoc, getDocs, query, where, orderBy, runTransaction, enableIndexedDbPersistence, getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "./mock-firebase.js";
+        import { initializeApp, getFirestore, collection, onSnapshot, doc, updateDoc, increment, addDoc, setDoc, getDocs, query, where, orderBy, runTransaction, enableIndexedDbPersistence } from "./mock-firebase_3.js";
 
         const app = initializeApp({});
         const db = getFirestore(app);
-        const auth = getAuth(app);
         
         enableIndexedDbPersistence(db).catch((err) => { console.warn("Offline persistence issue:", err); });
 
-        const loginScreen = document.getElementById('login-screen');
-        const mainApp = document.getElementById('main-app');
-        const loginBtn = document.getElementById('login-btn');
-        const errorMsg = document.getElementById('login-error');
         const searchInput = document.getElementById('search-input');
         const searchToggleBtn = document.getElementById('search-toggle-btn');
         const searchBoxWrapper = document.getElementById('search-box-wrapper');
@@ -315,26 +290,6 @@
             toast.className = "toast show";
             setTimeout(() => { toast.className = toast.className.replace("show", ""); }, 2500);
         }
-
-        const handleLoginEnter = (e) => { if (e.key === 'Enter') { e.preventDefault(); loginBtn.click(); } };
-        document.getElementById('login-email').addEventListener('keypress', handleLoginEnter);
-        document.getElementById('login-password').addEventListener('keypress', handleLoginEnter);
-
-        loginBtn.addEventListener('click', () => {
-            signInWithEmailAndPassword(auth, document.getElementById('login-email').value, document.getElementById('login-password').value).catch(() => {
-                errorMsg.style.display = 'block';
-            });
-        });
-
-        onAuthStateChanged(auth, (user) => {
-            if (user) {
-                loginScreen.style.display = 'none'; mainApp.style.display = 'block'; loadData();
-            } else {
-                loginScreen.style.display = 'flex'; mainApp.style.display = 'none';
-                document.getElementById('login-password').value = ''; errorMsg.style.display = 'none';
-                if(unsubscribeWorkers) unsubscribeWorkers(); if(unsubscribeItems) unsubscribeItems();
-            }
-        });
 
         workerSelect.addEventListener('change', function() {
             if (this.value === '__NEW_WORKER__') { newWorkerInput.style.display = 'block'; newWorkerInput.focus(); } 
@@ -531,9 +486,7 @@
             const undoer = undoSelect.value;
             if (!undoer) { alert('⚠️ Επιλέξτε πρώτα το όνομά σας!'); undoSelect.focus(); return; }
             const verbs = { take: 'πήρε', add: 'πρόσθεσε', receipt: 'παρέλαβε' };
-            if (!confirm(`Αναίρεση: ${entry.worker} ${verbs[entry.kind]} ${entry.qtyText} — ${entry.item};
-
-Η αναίρεση θα καταγραφεί στο όνομά σας (${undoer}).`)) return;
+            if (!confirm(`Αναίρεση: ${entry.worker} ${verbs[entry.kind]} ${entry.qtyText} — ${entry.item};\n\nΗ αναίρεση θα καταγραφεί στο όνομά σας (${undoer}).`)) return;
             btn.disabled = true;
             try {
                 await runTransaction(db, async (tx) => {
@@ -622,6 +575,9 @@
         }
 
         function loadData() {
+            if (unsubscribeWorkers) unsubscribeWorkers();
+            if (unsubscribeItems) unsubscribeItems();
+
             unsubscribeWorkers = onSnapshot(collection(db, "workers"), (snapshot) => {
                 const currentSelection = workerSelect.value; const defaultOpt = workerSelect.options[0];
                 workerSelect.innerHTML = ''; workerSelect.appendChild(defaultOpt);
@@ -903,6 +859,8 @@
                 }
             });
         }
+
+        loadData();
     </script>
 </body>
 </html>
