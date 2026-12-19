@@ -1,3 +1,4 @@
+import { validateBackup } from "./security.js";
 // mock-firebase.js — In-memory / localStorage Sandbox για το Portfolio Preview
 // Δεν περιέχει κανένα πραγματικό API key ή σύνδεση σε εξωτερική βάση.
 
@@ -322,7 +323,7 @@ window.addEventListener('storage', (e) => {
 });
 
 function genId(prefix = 'doc') {
-    return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    return `${prefix}-${globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)}`;
 }
 
 function buildSnapshot(colName, constraints = []) {
@@ -423,6 +424,7 @@ export function increment(n) { return { _op: 'increment', value: n }; }
 function applyPatch(target, patch) {
     const out = { ...target };
     for (const [k, v] of Object.entries(patch)) {
+        if (['__proto__','constructor','prototype'].includes(k)) throw Error('Invalid field');
         if (v && typeof v === 'object' && v._op === 'increment') {
             out[k] = (Number(out[k]) || 0) + Number(v.value);
         } else {
@@ -450,82 +452,112 @@ export async function getDocs(target) {
     return buildSnapshot(target.name, target.constraints || []);
 }
 
-export async function addDoc(colRef, data) {
-    if (!state[colRef.name]) state[colRef.name] = {};
-    const id = genId(colRef.name.slice(0, 3));
-    state[colRef.name][id] = structuredClone(data);
-    saveState(state);
-    return { id };
+// All mutations share an exclusive same-origin Web Lock (where available).
+// Without Web Locks, serialize within this tab only; not a production database.
+let mutationQueue = Promise.resolve();
+const auditCollections = new Set(['history','receipts','undos']);
+const reversalKeys = new Set(['reversed','reversedBy','reversedAt','reversedAtText']);
+const allowedCollections = new Set(['items','workers','history','receipts','undos','settings']);
+function assertRef(ref) {
+    if (!allowedCollections.has(ref.colName) || typeof ref.id !== 'string' || !ref.id || ['__proto__','constructor','prototype'].includes(ref.id)) throw Error('Invalid document reference');
 }
-
-export async function setDoc(docRef, data) {
-    if (!state[docRef.colName]) state[docRef.colName] = {};
-    state[docRef.colName][docRef.id] = structuredClone(data);
-    saveState(state);
-}
-
-export async function updateDoc(docRef, patch) {
-    if (!state[docRef.colName] || !state[docRef.colName][docRef.id]) return;
-    state[docRef.colName][docRef.id] = applyPatch(state[docRef.colName][docRef.id], patch);
-    saveState(state);
-}
-
-export async function deleteDoc(docRef) {
-    if (state[docRef.colName]) {
-        delete state[docRef.colName][docRef.id];
-        saveState(state);
+function applyOperation(draft, op) {
+    const { docRef: ref } = op;
+    assertRef(ref);
+    const bucket = draft[ref.colName] ||= {};
+    const existing = Object.hasOwn(bucket, ref.id) ? bucket[ref.id] : undefined;
+    if (auditCollections.has(ref.colName)) {
+        if (op.type === 'delete' || (op.type === 'set' && existing)) throw Error('AUDIT_IMMUTABLE');
+        if (op.type === 'update') {
+            if (ref.colName === 'undos' || !existing || existing.reversed ||
+                Object.keys(op.patch).length !== reversalKeys.size ||
+                Object.keys(op.patch).some(k => !reversalKeys.has(k)) ||
+                op.patch.reversed !== true || typeof op.patch.reversedBy !== 'string' || !op.patch.reversedBy.trim() ||
+                !Number.isSafeInteger(op.patch.reversedAt) || op.patch.reversedAt < 0 ||
+                typeof op.patch.reversedAtText !== 'string') throw Error('AUDIT_IMMUTABLE');
+        }
     }
+    if (op.type === 'delete') { delete bucket[ref.id]; return; }
+    if (op.type === 'update' && !existing) throw Error('Document missing');
+    const next = op.type === 'set' ? structuredClone(op.data) : applyPatch(existing, op.patch);
+    if (ref.colName === 'items' && (!Number.isSafeInteger(next.stock) || next.stock < 0)) throw Error('NOSTOCK');
+    validateBackup({ [ref.colName]: { [ref.id]: next } });
+    Object.defineProperty(bucket, ref.id, { value: next, enumerable: true, writable: true, configurable: true });
 }
-
+async function mutate(fn) {
+    const work = async () => {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const draft = structuredClone(raw ? JSON.parse(raw) : state);
+        const result = await fn(draft);
+        // Persist first; never claim success if storage failed.
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(draft));
+        state = draft;
+        try { notifyAll(); } catch (e) { console.error('Demo rendering error', e); }
+        return result;
+    };
+    if (globalThis.navigator?.locks) return navigator.locks.request(STORAGE_KEY, work);
+    const pending = mutationQueue.then(work);
+    mutationQueue = pending.catch(() => {});
+    return pending;
+}
+export async function addDoc(colRef, data) {
+    const ref = doc(colRef);
+    await setDoc(ref, data);
+    return { id: ref.id };
+}
+export async function setDoc(docRef, data) {
+    return mutate(draft => applyOperation(draft, { type:'set', docRef, data }));
+}
+export async function updateDoc(docRef, patch) {
+    if (auditCollections.has(docRef.colName)) throw Error('AUDIT_IMMUTABLE');
+    return mutate(draft => applyOperation(draft, { type:'update', docRef, patch }));
+}
+export async function deleteDoc(docRef) {
+    return mutate(draft => applyOperation(draft, { type:'delete', docRef }));
+}
 export function writeBatch() {
     const ops = [];
     return {
-        set(docRef, data) { ops.push({ type: 'set', docRef, data }); },
-        update(docRef, patch) { ops.push({ type: 'update', docRef, patch }); },
-        delete(docRef) { ops.push({ type: 'delete', docRef }); },
-        async commit() {
-            for (const op of ops) {
-                if (op.type === 'set') {
-                    if (!state[op.docRef.colName]) state[op.docRef.colName] = {};
-                    state[op.docRef.colName][op.docRef.id] = structuredClone(op.data);
-                } else if (op.type === 'update' && state[op.docRef.colName]?.[op.docRef.id]) {
-                    state[op.docRef.colName][op.docRef.id] = applyPatch(state[op.docRef.colName][op.docRef.id], op.patch);
-                } else if (op.type === 'delete' && state[op.docRef.colName]) {
-                    delete state[op.docRef.colName][op.docRef.id];
-                }
-            }
-            saveState(state);
-        }
+        set(docRef, data) { ops.push({ type:'set', docRef, data }); },
+        update(docRef, patch) { ops.push({ type:'update', docRef, patch }); },
+        delete(docRef) { ops.push({ type:'delete', docRef }); },
+        commit() { return mutate(draft => { if (ops.some(op => op.type === 'update' && auditCollections.has(op.docRef.colName))) throw Error('AUDIT_IMMUTABLE'); for (const op of ops) applyOperation(draft, op); }); }
     };
 }
-
 export async function runTransaction(_db, updateFn) {
-    const staged = [];
-    const tx = {
-        async get(docRef) {
-            const raw = state[docRef.colName]?.[docRef.id];
-            return {
-                id: docRef.id,
-                exists: () => raw !== undefined,
-                data: () => structuredClone(raw)
-            };
-        },
-        set(docRef, data) { staged.push({ type: 'set', docRef, data }); },
-        update(docRef, patch) { staged.push({ type: 'update', docRef, patch }); },
-        delete(docRef) { staged.push({ type: 'delete', docRef }); }
-    };
-    await updateFn(tx);
-    for (const op of staged) {
-        if (op.type === 'set') {
-            if (!state[op.docRef.colName]) state[op.docRef.colName] = {};
-            state[op.docRef.colName][op.docRef.id] = structuredClone(op.data);
-        } else if (op.type === 'update' && state[op.docRef.colName]?.[op.docRef.id]) {
-            state[op.docRef.colName][op.docRef.id] = applyPatch(state[op.docRef.colName][op.docRef.id], op.patch);
-        } else if (op.type === 'delete' && state[op.docRef.colName]) {
-            delete state[op.docRef.colName][op.docRef.id];
+    return mutate(async draft => {
+        const staged = [];
+        const tx = {
+            async get(ref) {
+                assertRef(ref);
+                const bucket = draft[ref.colName] || {};
+                const raw = Object.hasOwn(bucket, ref.id) ? bucket[ref.id] : undefined;
+                return { id:ref.id, exists:() => raw !== undefined, data:() => structuredClone(raw) };
+            },
+            set(docRef,data) { staged.push({type:'set',docRef,data}); },
+            update(docRef,patch) { staged.push({type:'update',docRef,patch}); },
+            delete(docRef) { staged.push({type:'delete',docRef}); }
+        };
+        const result = await updateFn(tx);
+        // Validate reversals against the original draft before any staged write.
+        for (const op of staged) {
+            if (op.type !== 'update' || !auditCollections.has(op.docRef.colName)) continue;
+            const original = draft[op.docRef.colName]?.[op.docRef.id];
+            const undo = staged.filter(u => u.type === 'set' && u.docRef.colName === 'undos' &&
+                u.data.sourceCollection === op.docRef.colName && u.data.sourceId === op.docRef.id &&
+                u.data.undoneBy === op.patch.reversedBy && u.data.itemId === original?.itemId &&
+                u.data.quantity === original?.quantity);
+            const stock = staged.filter(u => u.docRef.colName === 'items' && u.docRef.id === original?.itemId);
+            const before = draft.items?.[original?.itemId]?.stock;
+            const delta = op.docRef.colName === 'receipts' || original?.type === 'add' ? -original?.quantity :
+                original?.type === 'adjust' ? -original?.delta : original?.quantity;
+            if (undo.length !== 1 || stock.length !== 1 || stock[0].type !== 'update' ||
+                !Number.isSafeInteger(before) || !Number.isSafeInteger(delta) ||
+                stock[0].patch.stock !== before + delta) throw Error('AUDIT_IMMUTABLE');
         }
-    }
-    saveState(state);
+        for (const op of staged) applyOperation(draft,op);
+        return result;
+    });
 }
 
 const authListeners = [];
@@ -560,6 +592,5 @@ export async function signOut() {
 }
 
 window.resetPortfolioDemo = function() {
-    state = defaultSeed();
-    saveState(state);
+    return mutate(draft => { Object.assign(draft, defaultSeed()); });
 };
